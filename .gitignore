@@ -1,0 +1,10 @@
+*.o
+*.hi
+solver
+solver2
+input.txt
+simple-input.txt
+base
+.vscode/
+*.dot
+*.txt
