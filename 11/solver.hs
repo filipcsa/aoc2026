@@ -1,50 +1,64 @@
 import Text.Regex.TDFA ( (=~), AllMatches(getAllMatches), AllTextMatches (getAllTextMatches) )
 import Data.List.Split (splitOn)
 import qualified Data.Set as S
-import Data.List (nub)
+import Data.List (insert, nub, sortOn)
 import Text.Printf (printf)
 
 data COND = CGT Int | CLT Int | None deriving Show
 data CMD = AddToAcc Int COND | SubAccFrom Int COND deriving Show
-
-itemNum :: Int
-itemNum = 2026
+type Range = (Int, Int)
+type RangeCount = (Range, Int) -- how many ways we can get the nums in the range
 
 main :: IO ()
 main = do
   contents <- fmap lines getContents
   let cmds = map parseCMD contents
-  let acc = foldl applyCmd itemNum cmds
-  let revCmdIndices = reverse $ [0 .. length cmds - 1]
-  validInputs <- applyBackwards cmds revCmdIndices [2026]
-  print $ length validInputs
+  print $ foldl applyCmd 2026 cmds
+  let rangeCounts = foldl applyCmd2 [((minBound `div` 2, maxBound `div` 2), 1)] cmds
+  let validRanges = filter (\((lb,ub),_) -> lb <= 2026 && 2026 <= ub) rangeCounts
+  print $ sum $ map snd validRanges
 
-applyBackwards :: [CMD] -> [Int] -> [Int] -> IO [Int]
-applyBackwards allCmds [] outputs = return outputs
-applyBackwards allCmds (cmdIdx:cmdIndices) outputs = do
-  printf "cmdIdx %d numOuts %d" cmdIdx (length outputs)
-  let currCmd = allCmds !! cmdIdx
-  let allFollowing = drop cmdIdx allCmds
-  let inputCandidates = applyBackwards' outputs currCmd
-  let inputs = nub $ filter (\ic -> (foldl applyCmd ic allFollowing) == 2026) inputCandidates
-  applyBackwards allCmds cmdIndices inputs
+applyCmd2 :: [RangeCount] -> CMD -> [RangeCount]
+applyCmd2 rangeCounts cmd = mergeRanges $ sortOn (\((lb,_),_) -> lb) $ concatMap (applyCmdToRangeCount cmd) rangeCounts
+
+mergeRanges :: [RangeCount] -> [RangeCount]
+mergeRanges ( ((lb1,ub1),o1) : ((lb2,ub2),o2) : rest)
+  | ub1 < lb1 = mergeRanges (((lb2,ub2),o2) : rest) -- skip malformed
+  | lb2 <= ub1 = do
+    let minUB = min ub1 ub2
+    let maxUB = max ub1 ub2
+    let oLeft = if ub1 > ub2 then o1 else o2 
+    ((lb1, lb2-1),o1) : ((lb2, minUB), o1+o2) : mergeRanges (insert ((minUB+1, maxUB), oLeft) rest)
+  | otherwise = ((lb1,ub1),o1) : mergeRanges (((lb2,ub2),o2) : rest)
+mergeRanges rest = rest
+
+applyCmdToRangeCount :: CMD -> RangeCount -> [RangeCount]
+applyCmdToRangeCount (AddToAcc n cond) ((lb, ub), o) = case cond of
+  None -> [((lb+n,ub+n), o)]
+  (CGT k) -> 
+    if k < lb then [((lb+n,ub+n), o)]
+    else if k < ub 
+      then [((lb,k), o), ((k+1+n, ub+n),o)]
+    else [((lb,ub), o)]
+  (CLT k) ->
+    if k < lb then [((lb,ub), o)]
+    else if k <= ub 
+      then [((lb+n, k-1+n), o), ((k, ub), o)]
+    else [((lb+n,ub+n), o)]
+applyCmdToRangeCount (SubAccFrom n cond) ((lb,ub),o) = case cond of
+  None -> [((n-ub, n-lb), o)]
+  (CGT k) -> 
+    if k < lb then [((n-ub, n-lb), o)]
+    else if k < ub
+      then [((lb, k),o), ((n-ub, n-(k+1)),o)]
+    else [((lb,ub), o)]
+  (CLT k) ->
+    if k < lb then [((lb,ub), o)]
+    else if k <= ub
+      then [((n-(k-1), n-lb),o), ((k,ub),o)]
+    else [((n-ub, n-lb),o)]
 
 
-  -- print acc
-  -- print $ foldl applyCmd 412 cmds
-
-applyBackwards' :: [Int] -> CMD -> [Int]
-applyBackwards' outputs (AddToAcc n cond) = do
-  let inputsAssumingCond = map (\o -> o - n) outputs
-  nub $ concatMap 
-        (\(i,o) -> if condApplies cond i then [i,o] else [o])
-        (zip inputsAssumingCond outputs)
-applyBackwards' outputs (SubAccFrom n cond) = do
-  let inputsAssumingCond = map (\o -> n - o) outputs
-  nub $ concatMap 
-        (\(i,o) -> if condApplies cond i then [i,o] else [o])
-        (zip inputsAssumingCond outputs)
-  
 
 applyCmd :: Int -> CMD -> Int
 applyCmd acc (AddToAcc n cond)
